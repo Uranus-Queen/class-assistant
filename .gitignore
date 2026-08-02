@@ -104,10 +104,10 @@
 *.log
 **/logs/
 
-# Environment and secrets
-**/.env
-**/.env.local
-**/.env.*.local
+# Environment and secrets（忽略全部 .env.*，仅保留 .env.example 模板入库，杜绝密钥泄露/体积浪费）
+.env
+.env.*
+!.env.example
 *.pem
 *.key
 
@@ -181,10 +181,12 @@
 #       可经 next build 或本地重新生成。
 # ============================================================
 
-# ---- Next.js 构建产物与自动生成文件 ----
+# ---- Next.js 构建产物 / 缓存 / 覆盖率（均不入库，可重新生成）----
 /.next/
 /out/
+**/.swc/
 next-env.d.ts
+coverage/
 
 # ---- node:sqlite 本地数据库与上传数据（仅本地，禁止入库）----
 /data/
