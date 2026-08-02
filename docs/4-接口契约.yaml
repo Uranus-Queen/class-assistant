@@ -1,0 +1,678 @@
+openapi: 3.1.0
+info:
+  title: 班级助手 API（Fork B · Next.js 单体）
+  version: 1.0.0
+  description: >
+    班级协作工具后端接口，由 Next.js App Router Route Handlers 实现，
+    前缀 `/api`。鉴权基于 JWT（HS256，httpOnly Cookie `token`）。
+    完整安全约束见 /docs/9-安全功能审计.md；数据模型见 /docs/3-数据设计.md。
+  contact:
+    name: class-assistant
+
+servers:
+  - url: http://localhost:3000/api
+    description: 本地开发（Next.js dev / build 后 `next start`）
+
+security:
+  - cookieAuth: []
+
+tags:
+  - name: auth
+    description: 账户 / 鉴权
+  - name: class
+    description: 班级管理 / 成员
+  - name: homework
+    description: 作业与提交
+  - name: resource
+    description: 资料库（文件夹 / 文件）
+  - name: vote
+    description: 投票
+  - name: notification
+    description: 通知 / 已读
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: token
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        details: { type: object }
+      required: [error]
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        nickname: { type: string }
+        role: { type: string }
+    Class:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        school: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        grade: { type: string, nullable: true }
+        inviteCode: { type: string }
+        ownerId: { type: integer }
+        createdAt: { type: string }
+    ClassDetail:
+      allOf:
+        - $ref: '#/components/schemas/Class'
+        - type: object
+          properties:
+            member_count: { type: integer }
+            my_role: { type: string, nullable: true }
+    Homework:
+      type: object
+      properties:
+        id: { type: integer }
+        classId: { type: integer }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        namingRule: { type: string, nullable: true }
+        allowedExts: { type: string, nullable: true }
+        deadline: { type: string, nullable: true }
+        createdBy: { type: integer }
+        createdAt: { type: string }
+        submission_count: { type: integer }
+    Vote:
+      type: object
+      properties:
+        id: { type: integer }
+        classId: { type: integer }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        type: { type: string, enum: [single, multiple] }
+        anonymous: { type: integer }
+        options: { type: array, items: { type: string } }
+        deadline: { type: string, nullable: true }
+        createdBy: { type: integer }
+        createdAt: { type: string }
+        total_count: { type: integer }
+        has_voted: { type: boolean }
+        my_record:
+          type: object
+          nullable: true
+          properties:
+            optionIndexes: { type: array, items: { type: integer } }
+    Notification:
+      type: object
+      properties:
+        id: { type: integer }
+        classId: { type: integer }
+        title: { type: string }
+        content: { type: string, nullable: true }
+        createdBy: { type: integer }
+        createdAt: { type: string }
+        is_read: { type: boolean }
+    ResourceFolder:
+      type: object
+      properties:
+        id: { type: integer }
+        classId: { type: integer }
+        name: { type: string }
+        parentId: { type: integer, nullable: true }
+        createdBy: { type: integer }
+        createdAt: { type: string }
+        isPublic: { type: integer }
+    ResourceFile:
+      type: object
+      properties:
+        id: { type: integer }
+        folderId: { type: integer }
+        classId: { type: integer }
+        name: { type: string }
+        fileUrl: { type: string }
+        fileSize: { type: integer, nullable: true }
+        fileType: { type: string, nullable: true }
+        uploadedBy: { type: integer }
+        createdAt: { type: string }
+        downloadCount: { type: integer }
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: 注册并登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 3, maxLength: 64 }
+                password: { type: string, minLength: 6, maxLength: 128 }
+                nickname: { type: string, maxLength: 64 }
+      responses:
+        '200':
+          description: 注册成功，签发 Cookie 并返回用户
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { user: { $ref: '#/components/schemas/User' } }
+        '400': { description: 参数无效（zod 校验失败） }
+        '409': { description: 用户名已存在 }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: 登录
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: 登录成功，签发 Cookie
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { user: { $ref: '#/components/schemas/User' } }
+        '400': { description: 参数无效 }
+        '401': { description: 用户不存在 / 密码错误 }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: 登出（清除 Cookie）
+      responses:
+        '200': { description: 已登出 }
+
+  /auth/me:
+    get:
+      tags: [auth]
+      summary: 当前用户
+      responses:
+        '200':
+          description: 返回当前登录用户（未登录返回 null user）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { user: { $ref: '#/components/schemas/User' } }
+        '401': { description: 未登录 }
+
+  /health:
+    get:
+      tags: [auth]
+      summary: 健康检查
+      security: []
+      responses:
+        '200':
+          description: 服务存活
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { ok: { type: boolean } }
+
+  /class:
+    get:
+      tags: [class]
+      summary: 我加入的班级列表
+      responses:
+        '200':
+          description: 班级列表（含我的角色）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  classes:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/Class'
+                        - type: object
+                          properties: { role: { type: string } }
+        '401': { description: 未登录 }
+    post:
+      tags: [class]
+      summary: 创建班级（创建者自动成为 owner）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 128 }
+                school: { type: string, maxLength: 128 }
+                department: { type: string, maxLength: 128 }
+                grade: { type: string, maxLength: 64 }
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { class: { $ref: '#/components/schemas/Class' } }
+        '400': { description: 参数无效 }
+        '401': { description: 未登录 }
+
+  /class/join:
+    post:
+      tags: [class]
+      summary: 通过邀请码加入班级
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite_code]
+              properties: { invite_code: { type: string, minLength: 6, maxLength: 6 } }
+      responses:
+        '200':
+          description: 加入成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  class: { $ref: '#/components/schemas/Class' }
+        '400': { description: 参数无效 }
+        '401': { description: 未登录 }
+        '404': { description: 邀请码无效 }
+        '409': { description: 已加入该班级 }
+
+  /class/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [class]
+      summary: 班级详情（含成员数 / 我的角色）
+      responses:
+        '200':
+          description: 班级详情
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  class: { $ref: '#/components/schemas/Class' }
+                  member_count: { type: integer }
+                  my_role: { type: string, nullable: true }
+        '400': { description: 参数错误（非整数 id） }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 班级不存在 }
+
+  /class/{id}/homework:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [homework]
+      summary: 班级作业列表（含提交计数，已优化 N+1）
+      responses:
+        '200':
+          description: 作业列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  homeworks: { type: array, items: { $ref: '#/components/schemas/Homework' } }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+    post:
+      tags: [homework]
+      summary: 发布作业（仅 owner）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 256 }
+                description: { type: string, maxLength: 2048 }
+                naming_rule: { type: string, maxLength: 256 }
+                allowed_exts: { type: string, maxLength: 128 }
+                deadline: { type: string, maxLength: 64 }
+      responses:
+        '201': { description: 发布成功 }
+        '400': { description: 参数无效 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非 owner） }
+
+  /class/{id}/resource/folders:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [resource]
+      summary: 班级资料文件夹列表
+      responses:
+        '200':
+          description: 文件夹列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  folders: { type: array, items: { $ref: '#/components/schemas/ResourceFolder' } }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+    post:
+      tags: [resource]
+      summary: 新建文件夹（仅 owner）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 128 }
+                parent_id: { type: integer }
+                is_public: { type: boolean }
+      responses:
+        '201': { description: 创建成功 }
+        '400': { description: 参数无效 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非 owner） }
+
+  /class/{id}/vote:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [vote]
+      summary: 班级投票列表（含选项解析 / 总票数 / 我的投票）
+      responses:
+        '200':
+          description: 投票列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  votes: { type: array, items: { $ref: '#/components/schemas/Vote' } }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+    post:
+      tags: [vote]
+      summary: 发起投票（仅 owner，支持 single/multiple）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, type, options]
+              properties:
+                title: { type: string, maxLength: 256 }
+                description: { type: string, maxLength: 2048 }
+                type: { type: string, enum: [single, multiple] }
+                anonymous: { type: boolean }
+                options: { type: array, items: { type: string }, minItems: 1 }
+                deadline: { type: string, maxLength: 64 }
+      responses:
+        '201': { description: 发起成功 }
+        '400': { description: 参数无效 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非 owner） }
+
+  /class/{id}/notification:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [notification]
+      summary: 班级通知列表（含我的已读状态）
+      responses:
+        '200':
+          description: 通知列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notifications: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+    post:
+      tags: [notification]
+      summary: 发布通知（仅 owner）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 256 }
+                content: { type: string, maxLength: 4096 }
+      responses:
+        '201': { description: 发布成功 }
+        '400': { description: 参数无效 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非 owner） }
+
+  /homework/{id}/my:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [homework]
+      summary: 我的某作业最新提交（含版本）
+      responses:
+        '200':
+          description: 我的提交（无则 null）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { submission: { type: object, nullable: true } }
+        '400': { description: 参数错误 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 作业不存在 }
+
+  /homework/{id}/submissions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [homework]
+      summary: 作业全部提交列表（仅 owner）
+      responses:
+        '200':
+          description: 提交列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: { submissions: { type: array, items: { type: object } } }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非 owner） }
+        '404': { description: 作业不存在 }
+
+  /homework/{id}/submit:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [homework]
+      summary: 提交作业文件（multipart/form-data，限 50MB）
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: 提交成功（自动版本 +1） }
+        '400': { description: 请上传文件 / 文件名不符命名规范 / 扩展名不支持 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 作业不存在 }
+        '413': { description: 文件过大（>50MB） }
+
+  /resource/folder/{folderId}/files:
+    parameters:
+      - { name: folderId, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [resource]
+      summary: 文件夹内文件列表
+      responses:
+        '200':
+          description: 文件列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files: { type: array, items: { $ref: '#/components/schemas/ResourceFile' } }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 文件夹不存在 }
+    post:
+      tags: [resource]
+      summary: 上传文件到文件夹（multipart，限 50MB + 类型白名单）
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: 上传成功 }
+        '400': { description: 请上传文件 / 不支持的文件类型 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 文件夹不存在 }
+        '413': { description: 文件过大（>50MB） }
+
+  /resource/file/{id}/download:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [resource]
+      summary: 下载文件（计下载数，需登录 + 班级成员）
+      responses:
+        '200':
+          description: 文件二进制流（application/octet-stream）
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '400': { description: 参数错误 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 文件不存在 / 文件已丢失 }
+
+  /vote/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [vote]
+      summary: 投票详情
+      responses:
+        '200': { description: 投票详情 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 投票不存在 }
+
+  /vote/{id}/cast:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [vote]
+      summary: 投票（单选/多选，一用户一票）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [option_indexes]
+              properties:
+                option_indexes: { type: array, items: { type: integer, minimum: 0 } }
+      responses:
+        '201': { description: 投票成功 }
+        '400': { description: 参数无效 / 选项越界 / 已投过票 / 投票已截止 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 投票不存在 }
+
+  /vote/{id}/results:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [vote]
+      summary: 投票结果（各选项计数）
+      responses:
+        '200':
+          description: 结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        option: { type: string }
+                        index: { type: integer }
+                        count: { type: integer }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 投票不存在 }
+
+  /notification/{id}/read:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      tags: [notification]
+      summary: 标记通知已读
+      responses:
+        '200': { description: 已标记 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员） }
+        '404': { description: 通知不存在 }
+
+  /notification/{id}/stats:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [notification]
+      summary: 通知已读统计（仅 owner）
+      responses:
+        '200':
+          description: 统计
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notification_id: { type: integer }
+                  read_count: { type: integer }
+                  total_members: { type: integer }
+        '401': { description: 未登录 }
+        '403': { description: 无权限（非班级成员 / 非 owner） }
+        '404': { description: 通知不存在 }

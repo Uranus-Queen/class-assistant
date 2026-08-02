@@ -1,0 +1,37 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { voteRecords, votes } from '@/db/schema';
+import { getUserIdFromReq } from '@/lib/auth';
+import { requireMember } from '@/lib/rbac';
+
+export const runtime = 'nodejs';
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const userId = await getUserIdFromReq(req);
+  if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
+
+  const { id } = await params;
+  const voteId = Number(id);
+  if (!Number.isInteger(voteId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+
+  const [vote] = await db.select().from(votes).where(eq(votes.id, voteId)).limit(1);
+  if (!vote) return NextResponse.json({ error: '投票不存在' }, { status: 404 });
+  if (!(await requireMember(userId, vote.classId))) return NextResponse.json({ error: '无权限' }, { status: 403 });
+
+  const records = await db.select().from(voteRecords).where(eq(voteRecords.voteId, voteId));
+  const options: string[] = JSON.parse(vote.options);
+
+  const results = options.map((option, index) => ({ option, index, count: 0 }));
+  for (const r of records) {
+    const indexes: number[] = JSON.parse(r.optionIndexes);
+    for (const idx of indexes) {
+      if (idx >= 0 && idx < results.length) results[idx].count++;
+    }
+  }
+
+  return NextResponse.json({ results });
+}
