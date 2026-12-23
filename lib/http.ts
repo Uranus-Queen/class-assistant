@@ -4,8 +4,13 @@ export function parsePositiveInt(raw: string): number | null {
 }
 
 export function isUniqueConstraintError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  return /UNIQUE constraint failed/i.test(msg);
+  let current: unknown = err;
+  for (let i = 0; i < 5 && current; i++) {
+    const msg = current instanceof Error ? current.message : String(current);
+    if (/UNIQUE constraint failed/i.test(msg)) return true;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false;
 }
 
 export function contentDisposition(filename: string): string {

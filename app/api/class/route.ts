@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { db } from '@/db';
+import { db, withSqliteTransaction } from '@/db';
 import { classes, classMembers } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { createClassSchema } from '@/lib/validate';
@@ -44,8 +44,8 @@ export async function POST(req: NextRequest) {
 
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
-      const created = await db.transaction(async (tx) => {
-        const [cls] = await tx
+      const created = await withSqliteTransaction(async () => {
+        const [cls] = await db
           .insert(classes)
           .values({
             name: parsed.data.name,
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
           })
           .returning();
 
-        await tx.insert(classMembers).values({
+        await db.insert(classMembers).values({
           userId,
           classId: cls.id,
           role: 'owner',

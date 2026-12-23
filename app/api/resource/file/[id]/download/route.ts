@@ -26,22 +26,28 @@ export async function GET(
   if (!file) return NextResponse.json({ error: '文件不存在' }, { status: 404 });
   if (!(await requireMember(userId, file.classId))) return NextResponse.json({ error: '无权限' }, { status: 403 });
 
+  let data: Uint8Array;
   try {
-    const data = await readUpload(file.fileUrl);
+    data = await readUpload(file.fileUrl);
+  } catch {
+    return NextResponse.json({ error: '文件已丢失' }, { status: 404 });
+  }
+
+  try {
     await db
       .update(resourceFiles)
       .set({ downloadCount: sql`download_count + 1` })
       .where(eq(resourceFiles.id, fileId));
-
-    const out = new Uint8Array(data.byteLength);
-    out.set(data);
-    return new Response(out, {
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        'Content-Disposition': contentDisposition(file.name),
-      },
-    });
   } catch {
-    return NextResponse.json({ error: '文件已丢失' }, { status: 404 });
+    // 计数失败不影响已经读出的文件内容。
   }
+
+  const out = new Uint8Array(data.byteLength);
+  out.set(data);
+  return new Response(out, {
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': contentDisposition(file.name),
+    },
+  });
 }

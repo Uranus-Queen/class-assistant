@@ -151,6 +151,9 @@ Page({
       await upload(`/api/homework/${id}/submit`, file);
       wx.showToast({ title: '提交成功', icon: 'success' });
       this.loadAll();
+      if (this.data.mySubMap[id] !== undefined) {
+        this.loadMySub({ currentTarget: { dataset: { id } } });
+      }
     } catch (err) {
       if (err && err.errMsg && err.errMsg.includes('cancel')) return;
       toastError(err);

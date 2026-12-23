@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -140,9 +141,54 @@ CREATE INDEX IF NOT EXISTS nr_notification_id_idx ON notification_reads(notifica
 CREATE INDEX IF NOT EXISTS nr_user_id_idx ON notification_reads(user_id);
 `;
 
-function dedupeForUniqueIndexes(sqlite: DatabaseSync) {
+function remapDuplicateUsers(sqlite: DatabaseSync) {
   sqlite.exec(`
-    DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY username);
+    CREATE TEMP TABLE user_id_map AS
+    SELECT u.id AS old_id, keep.keep_id AS keep_id
+    FROM users u
+    JOIN (
+      SELECT username, MIN(id) AS keep_id
+      FROM users
+      GROUP BY username
+    ) keep ON u.username = keep.username
+    WHERE u.id != keep.keep_id;
+  `);
+
+  const mapped = sqlite.prepare(`SELECT COUNT(*) AS n FROM user_id_map`).get() as { n: number };
+  if (!mapped?.n) {
+    sqlite.exec(`DROP TABLE user_id_map;`);
+    return;
+  }
+
+  sqlite.exec(`
+    UPDATE classes SET owner_id = (SELECT keep_id FROM user_id_map WHERE old_id = classes.owner_id)
+      WHERE owner_id IN (SELECT old_id FROM user_id_map);
+    UPDATE class_members SET user_id = (SELECT keep_id FROM user_id_map WHERE old_id = class_members.user_id)
+      WHERE user_id IN (SELECT old_id FROM user_id_map);
+    UPDATE homework SET created_by = (SELECT keep_id FROM user_id_map WHERE old_id = homework.created_by)
+      WHERE created_by IN (SELECT old_id FROM user_id_map);
+    UPDATE submissions SET user_id = (SELECT keep_id FROM user_id_map WHERE old_id = submissions.user_id)
+      WHERE user_id IN (SELECT old_id FROM user_id_map);
+    UPDATE resource_folders SET created_by = (SELECT keep_id FROM user_id_map WHERE old_id = resource_folders.created_by)
+      WHERE created_by IN (SELECT old_id FROM user_id_map);
+    UPDATE resource_files SET uploaded_by = (SELECT keep_id FROM user_id_map WHERE old_id = resource_files.uploaded_by)
+      WHERE uploaded_by IN (SELECT old_id FROM user_id_map);
+    UPDATE votes SET created_by = (SELECT keep_id FROM user_id_map WHERE old_id = votes.created_by)
+      WHERE created_by IN (SELECT old_id FROM user_id_map);
+    UPDATE vote_records SET user_id = (SELECT keep_id FROM user_id_map WHERE old_id = vote_records.user_id)
+      WHERE user_id IN (SELECT old_id FROM user_id_map);
+    UPDATE notifications SET created_by = (SELECT keep_id FROM user_id_map WHERE old_id = notifications.created_by)
+      WHERE created_by IN (SELECT old_id FROM user_id_map);
+    UPDATE notification_reads SET user_id = (SELECT keep_id FROM user_id_map WHERE old_id = notification_reads.user_id)
+      WHERE user_id IN (SELECT old_id FROM user_id_map);
+    DELETE FROM users WHERE id IN (SELECT old_id FROM user_id_map);
+    DROP TABLE user_id_map;
+  `);
+}
+
+function dedupeForUniqueIndexes(sqlite: DatabaseSync) {
+  remapDuplicateUsers(sqlite);
+  sqlite.exec(`
     DELETE FROM class_members WHERE id NOT IN (SELECT MIN(id) FROM class_members GROUP BY user_id, class_id);
     DELETE FROM vote_records WHERE id NOT IN (SELECT MIN(id) FROM vote_records GROUP BY vote_id, user_id);
     DELETE FROM notification_reads WHERE id NOT IN (SELECT MIN(id) FROM notification_reads GROUP BY notification_id, user_id);
@@ -194,11 +240,35 @@ if (!globalForDb.__classAssistantSqlite) {
 // when mapping results, so the proxy MUST return rows as positional value
 // arrays (not objects). `setReturnArrays(true)` makes node:sqlite's
 // StatementSync.all()/get() return exactly that shape.
-const remoteCallback = async (
+const txAls = new AsyncLocalStorage<boolean>();
+let mutex: Promise<void> = Promise.resolve();
+
+async function acquireDbLock() {
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const prev = mutex;
+  mutex = prev.then(() => next);
+  await prev;
+  return release;
+}
+
+async function withDbLock<T>(fn: () => Promise<T> | T): Promise<T> {
+  if (txAls.getStore()) return fn();
+  const release = await acquireDbLock();
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+function executeSql(
   sql: string,
   params: (string | number | bigint | null | Uint8Array)[],
   method: 'run' | 'all' | 'values' | 'get',
-) => {
+) {
   const stmt = sqlite.prepare(sql);
   stmt.setReturnArrays(true);
   if (method === 'run') {
@@ -214,7 +284,31 @@ const remoteCallback = async (
   }
   const row = stmt.get(...params) as unknown as unknown[] | undefined;
   return { rows: row === undefined ? [] : [row] };
-};
+}
+
+const remoteCallback = async (
+  sql: string,
+  params: (string | number | bigint | null | Uint8Array)[],
+  method: 'run' | 'all' | 'values' | 'get',
+) => withDbLock(() => executeSql(sql, params, method));
+
+export async function withSqliteTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  return withDbLock(async () => {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      const result = await txAls.run(true, fn);
+      sqlite.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try {
+        sqlite.exec('ROLLBACK');
+      } catch {
+        // 事务已结束时忽略二次回滚失败。
+      }
+      throw err;
+    }
+  });
+}
 
 export const db = drizzle(remoteCallback);
 export { schema, sqlite };
