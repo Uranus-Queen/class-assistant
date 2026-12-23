@@ -1,0 +1,32 @@
+.actions {
+  margin-bottom: 20rpx;
+  gap: 16rpx;
+}
+
+.action-btn {
+  flex: 1;
+  margin: 0;
+}
+
+.class-name {
+  font-size: 32rpx;
+  font-weight: 600;
+}
+
+.mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40rpx;
+}
+
+.dialog {
+  width: 100%;
+}
+
+.submit {
+  margin-top: 28rpx;
+}

@@ -24,6 +24,7 @@ export async function POST(req: NextRequest) {
   const token = await signToken(user.id);
   const res = NextResponse.json({
     user: { id: user.id, username: user.username, nickname: user.nickname, role: user.role },
+    token,
   });
   res.cookies.set(AUTH_COOKIE, token, authCookieOptions(req, AUTH_MAX_AGE));
   return res;

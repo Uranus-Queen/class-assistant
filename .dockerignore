@@ -6,3 +6,6 @@ data
 *.db
 coverage
 .turbo
+miniprogram
+project.config.json
+project.private.config.json

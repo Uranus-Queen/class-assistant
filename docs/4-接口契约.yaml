@@ -4,7 +4,8 @@ info:
   version: 1.0.0
   description: >
     班级协作工具后端接口，由 Next.js App Router Route Handlers 实现，
-    前缀 `/api`。鉴权基于 JWT（HS256，httpOnly Cookie `token`）。
+    前缀 `/api`。鉴权基于 JWT（HS256）。浏览器可用 httpOnly Cookie `token`，
+    微信小程序使用 `Authorization: Bearer <token>`。登录 / 注册成功时 JSON 同时返回 `token`。
     完整安全约束见 /docs/9-安全功能审计.md；数据模型见 /docs/3-数据设计.md。
   contact:
     name: class-assistant
@@ -15,6 +16,7 @@ servers:
 
 security:
   - cookieAuth: []
+  - bearerAuth: []
 
 tags:
   - name: auth
@@ -36,6 +38,10 @@ components:
       type: apiKey
       in: cookie
       name: token
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     Error:
       type: object
@@ -154,12 +160,14 @@ paths:
                 nickname: { type: string, maxLength: 64 }
       responses:
         '200':
-          description: 注册成功，签发 Cookie 并返回用户
+          description: 注册成功，签发 Cookie，并在 JSON 中返回用户与 token
           content:
             application/json:
               schema:
                 type: object
-                properties: { user: { $ref: '#/components/schemas/User' } }
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  token: { type: string }
         '400': { description: 参数无效（zod 校验失败） }
         '409': { description: 用户名已存在 }
 
@@ -180,12 +188,14 @@ paths:
                 password: { type: string }
       responses:
         '200':
-          description: 登录成功，签发 Cookie
+          description: 登录成功，签发 Cookie，并在 JSON 中返回用户与 token
           content:
             application/json:
               schema:
                 type: object
-                properties: { user: { $ref: '#/components/schemas/User' } }
+                properties:
+                  user: { $ref: '#/components/schemas/User' }
+                  token: { type: string }
         '400': { description: 参数无效 }
         '401': { description: 用户名或密码错误 }
 

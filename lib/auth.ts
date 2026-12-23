@@ -49,8 +49,17 @@ export async function verifyToken(token: string): Promise<{ userId: number } | n
   }
 }
 
+export function getTokenFromReq(req: NextRequest): string | null {
+  const header = req.headers.get('authorization');
+  if (header?.toLowerCase().startsWith('bearer ')) {
+    const bearer = header.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return req.cookies.get(AUTH_COOKIE)?.value ?? null;
+}
+
 export async function getUserIdFromReq(req: NextRequest): Promise<number | null> {
-  const token = req.cookies.get(AUTH_COOKIE)?.value;
+  const token = getTokenFromReq(req);
   if (!token) return null;
   const v = await verifyToken(token);
   return v?.userId ?? null;
