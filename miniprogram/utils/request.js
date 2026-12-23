@@ -130,21 +130,75 @@ function fileExt(name) {
   return match ? match[1] : '';
 }
 
-function cleanupNamedDownloads() {
+const NAMED_DOWNLOAD_KEEP_MS = 2 * 60 * 60 * 1000;
+const NAMED_DOWNLOAD_MIN_AGE_MS = 15 * 60 * 1000;
+const NAMED_DOWNLOAD_MAX_FILES = 12;
+const NAMED_DOWNLOAD_MAX_BYTES = 40 * 1024 * 1024;
+
+function namedDownloadStamp(name) {
+  const match = /^ca_dl_(\d+)_/.exec(String(name || ''));
+  return match ? Number(match[1]) : 0;
+}
+
+function listNamedDownloads() {
   const fs = wx.getFileSystemManager();
   const root = wx.env.USER_DATA_PATH;
+  const files = [];
+  const names = fs.readdirSync(root) || [];
+  names.forEach((name) => {
+    if (!String(name).startsWith('ca_dl_')) return;
+    const path = `${root}/${name}`;
+    let size = 0;
+    try {
+      size = fs.statSync(path).size || 0;
+    } catch (e) {
+      size = 0;
+    }
+    files.push({ name, path, stamp: namedDownloadStamp(name), size });
+  });
+  files.sort((a, b) => a.stamp - b.stamp);
+  return files;
+}
+
+function removeNamedDownload(path) {
   try {
-    const names = fs.readdirSync(root) || [];
-    names.forEach((name) => {
-      if (!String(name).startsWith('ca_dl_')) return;
-      try {
-        fs.unlinkSync(`${root}/${name}`);
-      } catch (e) {
-        // 启动时清理上次留下的预览副本。
-      }
+    wx.getFileSystemManager().unlinkSync(path);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function cleanupNamedDownloads(options) {
+  const maxAgeMs = options && typeof options.maxAgeMs === 'number' ? options.maxAgeMs : null;
+  const minAgeMs = options && typeof options.minAgeMs === 'number' ? options.minAgeMs : 0;
+  const maxFiles = options && typeof options.maxFiles === 'number' ? options.maxFiles : null;
+  const maxBytes = options && typeof options.maxBytes === 'number' ? options.maxBytes : null;
+  const now = Date.now();
+  try {
+    let files = listNamedDownloads();
+    files.forEach((file) => {
+      const age = file.stamp ? now - file.stamp : Number.POSITIVE_INFINITY;
+      if (maxAgeMs != null && age < maxAgeMs) return;
+      if (minAgeMs && age < minAgeMs) return;
+      removeNamedDownload(file.path);
+    });
+    if (maxFiles == null && maxBytes == null) return;
+    files = listNamedDownloads();
+    let remaining = files.length;
+    let totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+    files.forEach((file) => {
+      const overCount = maxFiles != null && remaining > maxFiles;
+      const overBytes = maxBytes != null && totalBytes > maxBytes;
+      if (!overCount && !overBytes) return;
+      const age = file.stamp ? now - file.stamp : Number.POSITIVE_INFINITY;
+      if (age < NAMED_DOWNLOAD_MIN_AGE_MS) return;
+      if (!removeNamedDownload(file.path)) return;
+      remaining -= 1;
+      totalBytes -= file.size;
     });
   } catch (e) {
-    // 读目录失败不影响启动。
+    // 读目录失败不影响下载或启动。
   }
 }
 
@@ -152,6 +206,12 @@ function ensureNamedDownloadPath(tempFilePath, fileName) {
   const ext = fileExt(fileName);
   if (!ext) return tempFilePath;
   if (String(tempFilePath || '').toLowerCase().endsWith(`.${ext}`)) return tempFilePath;
+  cleanupNamedDownloads({
+    maxAgeMs: NAMED_DOWNLOAD_KEEP_MS,
+    minAgeMs: NAMED_DOWNLOAD_MIN_AGE_MS,
+    maxFiles: NAMED_DOWNLOAD_MAX_FILES,
+    maxBytes: NAMED_DOWNLOAD_MAX_BYTES,
+  });
   const dest = `${wx.env.USER_DATA_PATH}/ca_dl_${Date.now()}_${Math.random().toString(16).slice(2)}_${safeFileName(fileName)}`;
   try {
     wx.getFileSystemManager().copyFileSync(tempFilePath, dest);
