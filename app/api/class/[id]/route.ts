@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { classes, classMembers } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { requireMember } from '@/lib/rbac';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -12,8 +13,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const classId = Number(id);
-  if (!Number.isInteger(classId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const classId = parsePositiveInt(id);
+  if (!classId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [cls] = await db.select().from(classes).where(eq(classes.id, classId)).limit(1);
   if (!cls) return NextResponse.json({ error: '班级不存在' }, { status: 404 });

@@ -1,5 +1,5 @@
-import { mkdir, writeFile, readFile } from 'node:fs/promises';
-import { join, extname, resolve } from 'node:path';
+import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises';
+import { join, extname, resolve, sep } from 'node:path';
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR
   ? resolve(process.env.UPLOAD_DIR)
@@ -33,10 +33,23 @@ export async function saveUpload(
   return { saveName, fileUrl: `/uploads/${kind}/${saveName}`, size: file.size };
 }
 
+export async function deleteUpload(fileUrl: string): Promise<void> {
+  try {
+    await unlink(uploadDiskPath(fileUrl));
+  } catch {
+    // 入库失败时尽力删除孤儿文件，磁盘缺失不影响主流程。
+  }
+}
+
 // fileUrl 形如 /uploads/submissions/NAME，还原为磁盘绝对路径
 export function uploadDiskPath(fileUrl: string): string {
   const rel = fileUrl.replace(/^\/uploads\//, '');
-  return join(UPLOAD_DIR, rel);
+  const resolved = resolve(UPLOAD_DIR, rel);
+  const root = resolve(UPLOAD_DIR);
+  if (resolved !== root && !resolved.startsWith(root + sep)) {
+    throw new Error('invalid upload path');
+  }
+  return resolved;
 }
 
 export function fileExt(name: string): string {

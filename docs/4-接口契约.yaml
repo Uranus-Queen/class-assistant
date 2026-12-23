@@ -187,7 +187,7 @@ paths:
                 type: object
                 properties: { user: { $ref: '#/components/schemas/User' } }
         '400': { description: 参数无效 }
-        '401': { description: 用户不存在 / 密码错误 }
+        '401': { description: 用户名或密码错误 }
 
   /auth/logout:
     post:
@@ -507,6 +507,23 @@ paths:
         '401': { description: 未登录 }
         '403': { description: 无权限（非 owner） }
         '404': { description: 作业不存在 }
+
+  /homework/submission/{id}/download:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      tags: [homework]
+      summary: 下载作业提交文件（提交者本人或班级 owner）
+      responses:
+        '200':
+          description: 文件二进制流（application/octet-stream）
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        '400': { description: 参数错误 }
+        '401': { description: 未登录 }
+        '403': { description: 无权限 }
+        '404': { description: 提交不存在 / 文件已丢失 }
 
   /homework/{id}/submit:
     parameters:

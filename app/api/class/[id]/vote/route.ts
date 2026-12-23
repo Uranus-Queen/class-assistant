@@ -6,6 +6,7 @@ import { voteRecords, votes } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { isLeader, requireMember } from '@/lib/rbac';
 import { createVoteSchema } from '@/lib/validate';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -17,8 +18,8 @@ export async function GET(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const classId = Number(id);
-  if (!Number.isInteger(classId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const classId = parsePositiveInt(id);
+  if (!classId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
   if (!(await requireMember(userId, classId))) return NextResponse.json({ error: '无权限' }, { status: 403 });
 
   const rows = await db
@@ -73,8 +74,8 @@ export async function POST(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const classId = Number(id);
-  if (!Number.isInteger(classId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const classId = parsePositiveInt(id);
+  if (!classId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
   if (!(await isLeader(userId, classId))) return NextResponse.json({ error: '无权限' }, { status: 403 });
 
   const body = await req.json().catch(() => null);

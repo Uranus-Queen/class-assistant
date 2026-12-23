@@ -5,6 +5,7 @@ import { homework, submissions } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { isLeader, requireMember } from '@/lib/rbac';
 import { createHomeworkSchema } from '@/lib/validate';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -16,8 +17,8 @@ export async function GET(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const classId = Number(id);
-  if (!Number.isInteger(classId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const classId = parsePositiveInt(id);
+  if (!classId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
   if (!(await requireMember(userId, classId))) return NextResponse.json({ error: '无权限' }, { status: 403 });
 
   const rows = await db
@@ -32,7 +33,7 @@ export async function GET(
     const counts = await db
       .select({
         homeworkId: submissions.homeworkId,
-        c: sql<number>`count(*)`,
+        c: sql<number>`count(distinct ${submissions.userId})`,
       })
       .from(submissions)
       .where(inArray(submissions.homeworkId, hwIds))
@@ -56,14 +57,21 @@ export async function POST(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const classId = Number(id);
-  if (!Number.isInteger(classId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const classId = parsePositiveInt(id);
+  if (!classId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
   if (!(await isLeader(userId, classId))) return NextResponse.json({ error: '无权限' }, { status: 403 });
 
   const body = await req.json().catch(() => null);
   const parsed = createHomeworkSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: '参数无效', details: parsed.error.flatten() }, { status: 400 });
+  }
+  if (parsed.data.naming_rule) {
+    try {
+      new RegExp(parsed.data.naming_rule);
+    } catch {
+      return NextResponse.json({ error: '命名规则不是合法正则' }, { status: 400 });
+    }
   }
 
   const [created] = await db

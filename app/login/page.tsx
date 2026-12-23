@@ -43,7 +43,7 @@ export default function LoginPage() {
       return;
     }
     toast.success(mode === 'login' ? '登录成功' : '注册成功');
-    router.push('/');
+    router.push('/class');
     router.refresh();
   }
 

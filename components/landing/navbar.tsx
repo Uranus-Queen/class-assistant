@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useTheme } from 'next-themes';
 import { BookOpen, Menu, Moon, Sun, X } from 'lucide-react';
@@ -23,12 +23,13 @@ const links = [
 
 export function Navbar({ user }: { user: SiteUser }) {
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const { theme, setTheme } = useTheme();
   const reduce = useReducedMotion();
-
-  // 避免水合不匹配：主题在挂载后再读取
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   const isDark = theme === 'dark';
 
   return (

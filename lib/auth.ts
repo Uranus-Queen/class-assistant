@@ -55,3 +55,18 @@ export async function getUserIdFromReq(req: NextRequest): Promise<number | null>
   const v = await verifyToken(token);
   return v?.userId ?? null;
 }
+
+export function authCookieOptions(req: NextRequest, maxAge: number) {
+  const forwarded = req.headers.get('x-forwarded-proto');
+  const secure =
+    process.env.COOKIE_SECURE === 'true' ||
+    (process.env.COOKIE_SECURE !== 'false' &&
+      (req.nextUrl.protocol === 'https:' || forwarded === 'https'));
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    path: '/',
+    maxAge,
+    secure,
+  };
+}

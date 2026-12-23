@@ -88,7 +88,7 @@ npm start
 
 ## 📦 部署
 
-提供 `Dockerfile` 与 `docker-compose.yml`（Node 22 + 持久化卷），详见 [docs/6-部署运维.md](docs/6-部署运维.md)。部署前务必设置 `JWT_SECRET`。
+提供 `Dockerfile` 与 `docker-compose.yml`（Node 22 + standalone 输出 + 持久化卷），详见 [docs/6-部署运维.md](docs/6-部署运维.md)。部署前务必设置 `JWT_SECRET`。健康检查为 `GET /api/health`。
 
 ## 📚 文档索引
 

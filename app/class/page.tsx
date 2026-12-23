@@ -4,11 +4,11 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { Plus, LogIn, Users, ArrowRight } from 'lucide-react';
+import { Plus, LogIn, Users, ArrowRight, LogOut, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -30,7 +30,7 @@ type ClassRow = {
 
 export default function ClassHub() {
   const router = useRouter();
-  const [user, setUser] = useState<{ nickname: string } | null>(null);
+  const [user, setUser] = useState<{ nickname: string | null; username: string } | null>(null);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -57,6 +57,8 @@ export default function ClassHub() {
   }
 
   useEffect(() => {
+    // 进入班级列表时拉取当前用户与班级数据
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial client fetch
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -80,6 +82,21 @@ export default function ClassHub() {
     setSchool('');
     setCreateOpen(false);
     load();
+  }
+
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.push('/login');
+    router.refresh();
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success('邀请码已复制');
+    } catch {
+      toast.error('复制失败');
+    }
   }
 
   async function joinClass(e: React.FormEvent) {
@@ -112,14 +129,24 @@ export default function ClassHub() {
   return (
     <main className="flex-1">
       <div className="mx-auto max-w-3xl px-6 py-10">
-        <header className="flex items-center justify-between">
+        <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/15 text-primary">
               <Users className="h-5 w-5" />
             </div>
-            <h1 className="text-2xl font-semibold">我的班级</h1>
+            <div>
+              <h1 className="text-2xl font-semibold">我的班级</h1>
+              {user && (
+                <p className="text-xs text-muted-foreground">
+                  {user.nickname || user.username}
+                </p>
+              )}
+            </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={logout}>
+              <LogOut /> 退出
+            </Button>
             <Dialog open={joinOpen} onOpenChange={setJoinOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline">
@@ -226,8 +253,17 @@ export default function ClassHub() {
                             {c.role === 'owner' ? '管理员' : '成员'}
                           </Badge>
                         </div>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {c.school ?? '—'} · 邀请码 {c.inviteCode}
+                        <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                          <span>
+                            {c.school ?? '—'} · 邀请码 {c.inviteCode}
+                          </span>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 hover:text-foreground"
+                            onClick={() => copyCode(c.inviteCode)}
+                          >
+                            <Copy className="h-3 w-3" /> 复制
+                          </button>
                         </p>
                       </div>
                       <Button asChild variant="outline">

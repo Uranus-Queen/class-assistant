@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { voteRecords, votes } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { requireMember } from '@/lib/rbac';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -15,8 +16,8 @@ export async function GET(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const voteId = Number(id);
-  if (!Number.isInteger(voteId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const voteId = parsePositiveInt(id);
+  if (!voteId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [vote] = await db.select().from(votes).where(eq(votes.id, voteId)).limit(1);
   if (!vote) return NextResponse.json({ error: '投票不存在' }, { status: 404 });

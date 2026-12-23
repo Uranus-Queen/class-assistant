@@ -111,13 +111,83 @@ CREATE TABLE IF NOT EXISTS notification_reads (
 );
 `;
 
+const INDEX_SQL = `
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users(username);
+CREATE UNIQUE INDEX IF NOT EXISTS classes_invite_code_unique ON classes(invite_code);
+CREATE UNIQUE INDEX IF NOT EXISTS cm_user_class_unique ON class_members(user_id, class_id);
+CREATE INDEX IF NOT EXISTS cm_user_id_idx ON class_members(user_id);
+CREATE INDEX IF NOT EXISTS cm_class_id_idx ON class_members(class_id);
+CREATE INDEX IF NOT EXISTS classes_owner_id_idx ON classes(owner_id);
+CREATE INDEX IF NOT EXISTS hw_class_id_idx ON homework(class_id);
+CREATE INDEX IF NOT EXISTS hw_created_by_idx ON homework(created_by);
+CREATE INDEX IF NOT EXISTS sub_hw_id_idx ON submissions(homework_id);
+CREATE INDEX IF NOT EXISTS sub_user_id_idx ON submissions(user_id);
+CREATE INDEX IF NOT EXISTS rf_class_id_idx ON resource_folders(class_id);
+CREATE INDEX IF NOT EXISTS rf_parent_id_idx ON resource_folders(parent_id);
+CREATE INDEX IF NOT EXISTS rf_created_by_idx ON resource_folders(created_by);
+CREATE INDEX IF NOT EXISTS rf_file_folder_id_idx ON resource_files(folder_id);
+CREATE INDEX IF NOT EXISTS rf_file_class_id_idx ON resource_files(class_id);
+CREATE INDEX IF NOT EXISTS rf_file_uploaded_by_idx ON resource_files(uploaded_by);
+CREATE INDEX IF NOT EXISTS vote_class_id_idx ON votes(class_id);
+CREATE INDEX IF NOT EXISTS vote_created_by_idx ON votes(created_by);
+CREATE UNIQUE INDEX IF NOT EXISTS vr_vote_user_unique ON vote_records(vote_id, user_id);
+CREATE INDEX IF NOT EXISTS vr_vote_id_idx ON vote_records(vote_id);
+CREATE INDEX IF NOT EXISTS vr_user_id_idx ON vote_records(user_id);
+CREATE INDEX IF NOT EXISTS nt_class_id_idx ON notifications(class_id);
+CREATE INDEX IF NOT EXISTS nt_created_by_idx ON notifications(created_by);
+CREATE UNIQUE INDEX IF NOT EXISTS nr_notification_user_unique ON notification_reads(notification_id, user_id);
+CREATE INDEX IF NOT EXISTS nr_notification_id_idx ON notification_reads(notification_id);
+CREATE INDEX IF NOT EXISTS nr_user_id_idx ON notification_reads(user_id);
+`;
+
+function dedupeForUniqueIndexes(sqlite: DatabaseSync) {
+  sqlite.exec(`
+    DELETE FROM users WHERE id NOT IN (SELECT MIN(id) FROM users GROUP BY username);
+    DELETE FROM class_members WHERE id NOT IN (SELECT MIN(id) FROM class_members GROUP BY user_id, class_id);
+    DELETE FROM vote_records WHERE id NOT IN (SELECT MIN(id) FROM vote_records GROUP BY vote_id, user_id);
+    DELETE FROM notification_reads WHERE id NOT IN (SELECT MIN(id) FROM notification_reads GROUP BY notification_id, user_id);
+  `);
+
+  const dupInvites = sqlite
+    .prepare(
+      `SELECT invite_code AS code FROM classes GROUP BY invite_code HAVING COUNT(*) > 1`,
+    )
+    .all() as { code: string }[];
+  if (dupInvites.length === 0) return;
+
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const exists = sqlite.prepare(`SELECT 1 FROM classes WHERE invite_code = ? LIMIT 1`);
+  const update = sqlite.prepare(`UPDATE classes SET invite_code = ? WHERE id = ?`);
+  const extras = sqlite.prepare(
+    `SELECT id FROM classes WHERE invite_code = ? ORDER BY id ASC`,
+  );
+
+  for (const { code } of dupInvites) {
+    const rows = extras.all(code) as { id: number }[];
+    for (const row of rows.slice(1)) {
+      let next = '';
+      for (let attempt = 0; attempt < 32; attempt++) {
+        next = '';
+        for (let i = 0; i < 6; i++) next += chars[Math.floor(Math.random() * chars.length)];
+        if (!exists.get(next)) break;
+      }
+      update.run(next, row.id);
+    }
+  }
+}
+
 const globalForDb = globalThis as unknown as { __classAssistantSqlite?: DatabaseSync };
 const sqlite = globalForDb.__classAssistantSqlite ?? new DatabaseSync(DB_PATH);
 
 if (!globalForDb.__classAssistantSqlite) {
   globalForDb.__classAssistantSqlite = sqlite;
   sqlite.exec('PRAGMA foreign_keys = ON;');
+  sqlite.exec('PRAGMA journal_mode = WAL;');
+  sqlite.exec('PRAGMA busy_timeout = 5000;');
+  sqlite.exec('PRAGMA synchronous = NORMAL;');
   sqlite.exec(TABLES_SQL);
+  dedupeForUniqueIndexes(sqlite);
+  sqlite.exec(INDEX_SQL);
 }
 
 // Drizzle's sqlite-proxy operates in array-mode: it reads row[columnIndex]
@@ -126,7 +196,7 @@ if (!globalForDb.__classAssistantSqlite) {
 // StatementSync.all()/get() return exactly that shape.
 const remoteCallback = async (
   sql: string,
-  params: any[],
+  params: (string | number | bigint | null | Uint8Array)[],
   method: 'run' | 'all' | 'values' | 'get',
 ) => {
   const stmt = sqlite.prepare(sql);

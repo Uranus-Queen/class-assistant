@@ -19,7 +19,11 @@ export const createClassSchema = z.object({
 });
 
 export const joinClassSchema = z.object({
-  invite_code: z.string().length(6),
+  invite_code: z
+    .string()
+    .trim()
+    .transform((s) => s.toUpperCase())
+    .pipe(z.string().length(6)),
 });
 
 export const createHomeworkSchema = z.object({
@@ -39,14 +43,14 @@ export const createFolderSchema = z.object({
 export const createVoteSchema = z.object({
   title: z.string().min(1).max(256),
   description: z.string().max(2048).optional(),
-  type: z.string().min(1).max(20),
+  type: z.enum(['single', 'multiple']),
   anonymous: z.boolean().optional(),
-  options: z.array(z.string()).min(1),
+  options: z.array(z.string().trim().min(1).max(128)).min(2).max(20),
   deadline: z.string().max(64).optional(),
 });
 
 export const castVoteSchema = z.object({
-  option_indexes: z.array(z.number().int().min(0)),
+  option_indexes: z.array(z.number().int().min(0)).min(1).max(20),
 });
 
 export const createNotificationSchema = z.object({

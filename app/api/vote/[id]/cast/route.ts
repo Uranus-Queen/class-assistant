@@ -5,6 +5,7 @@ import { voteRecords, votes } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { requireMember } from '@/lib/rbac';
 import { castVoteSchema } from '@/lib/validate';
+import { isUniqueConstraintError, parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -16,8 +17,8 @@ export async function POST(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const voteId = Number(id);
-  if (!Number.isInteger(voteId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const voteId = parsePositiveInt(id);
+  if (!voteId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [vote] = await db.select().from(votes).where(eq(votes.id, voteId)).limit(1);
   if (!vote) return NextResponse.json({ error: '投票不存在' }, { status: 404 });
@@ -40,20 +41,35 @@ export async function POST(
     return NextResponse.json({ error: '参数无效', details: parsed.error.flatten() }, { status: 400 });
   }
 
+  const indexes = parsed.data.option_indexes;
+  if (new Set(indexes).size !== indexes.length) {
+    return NextResponse.json({ error: '选项不能重复' }, { status: 400 });
+  }
+  if (vote.type === 'single' && indexes.length !== 1) {
+    return NextResponse.json({ error: '单选投票只能选择一个选项' }, { status: 400 });
+  }
+
   const options: string[] = JSON.parse(vote.options);
-  if (parsed.data.option_indexes.some((i) => i < 0 || i >= options.length)) {
+  if (indexes.some((i) => i < 0 || i >= options.length)) {
     return NextResponse.json({ error: '选项越界' }, { status: 400 });
   }
 
-  const [created] = await db
-    .insert(voteRecords)
-    .values({
-      voteId,
-      userId,
-      optionIndexes: JSON.stringify(parsed.data.option_indexes),
-      createdAt: new Date().toISOString(),
-    })
-    .returning();
+  try {
+    const [created] = await db
+      .insert(voteRecords)
+      .values({
+        voteId,
+        userId,
+        optionIndexes: JSON.stringify(indexes),
+        createdAt: new Date().toISOString(),
+      })
+      .returning();
 
-  return NextResponse.json({ record: created }, { status: 201 });
+    return NextResponse.json({ record: created }, { status: 201 });
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return NextResponse.json({ error: '已投过票' }, { status: 400 });
+    }
+    throw err;
+  }
 }

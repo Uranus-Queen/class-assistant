@@ -2,7 +2,7 @@
 
 import { motion, useReducedMotion } from 'framer-motion';
 import { BookOpen, FileText, FolderOpen, Vote, Bell, type LucideIcon } from 'lucide-react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Reveal, RevealGroup, RevealItem } from './reveal';
 
 type Feature = { icon: LucideIcon; title: string; desc: string };

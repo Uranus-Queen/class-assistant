@@ -1,0 +1,8 @@
+node_modules
+.next
+data
+.git
+**/.env
+*.db
+coverage
+.turbo
