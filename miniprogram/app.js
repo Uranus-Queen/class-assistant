@@ -1,4 +1,5 @@
 const auth = require('./utils/auth');
+const { cleanupNamedDownloads } = require('./utils/request');
 
 function captureInvite(query) {
   if (query && query.invite) {
@@ -12,6 +13,7 @@ App({
   },
   onLaunch(options) {
     this.globalData.user = auth.getUser();
+    cleanupNamedDownloads();
     captureInvite(options && options.query);
   },
   onShow(options) {
