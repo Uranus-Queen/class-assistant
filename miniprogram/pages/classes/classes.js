@@ -75,6 +75,7 @@ Page({
   },
 
   async submitDialog() {
+    if (this.data.submitting) return;
     this.setData({ submitting: true });
     try {
       if (this.data.dialog === 'create') {

@@ -32,7 +32,7 @@
     <block wx:else>
       <input class="input" placeholder="6 位邀请码" maxlength="6" value="{{code}}" bindinput="onCode" />
     </block>
-    <button class="btn-primary submit" loading="{{submitting}}" bindtap="submitDialog">
+    <button class="btn-primary submit" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submitDialog">
       {{dialog === 'create' ? '创建' : '加入'}}
     </button>
   </view>

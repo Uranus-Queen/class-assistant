@@ -1,6 +1,19 @@
 const { request, upload, download, toastError } = require('../../utils/request');
 const auth = require('../../utils/auth');
 
+function formatDeadline(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function localEndOfDayIso(dateText) {
+  const [year, month, day] = String(dateText).split('-').map(Number);
+  return new Date(year, month - 1, day, 23, 59, 59).toISOString();
+}
+
 Page({
   data: {
     classId: 0,
@@ -72,7 +85,10 @@ Page({
         detail,
         forbidden: false,
         isOwner: detail.my_role === 'owner',
-        homeworks: hw.homeworks || [],
+        homeworks: (hw.homeworks || []).map((item) => ({
+          ...item,
+          deadlineText: formatDeadline(item.deadline),
+        })),
         folders: fo.folders || [],
         votes: vo.votes || [],
         notifications: no.notifications || [],
@@ -122,7 +138,7 @@ Page({
           description: this.data.hwDesc.trim() || undefined,
           allowed_exts: this.data.hwExts.trim() || undefined,
           naming_rule: this.data.hwNaming.trim() || undefined,
-          deadline: this.data.hwDeadline ? `${this.data.hwDeadline}T23:59:59` : undefined,
+          deadline: this.data.hwDeadline ? localEndOfDayIso(this.data.hwDeadline) : undefined,
         },
       });
       this.setData({ hwTitle: '', hwDesc: '', hwExts: '', hwNaming: '', hwDeadline: '' });

@@ -43,24 +43,57 @@ function request({ url, method = 'GET', data }) {
 }
 
 function safeFileName(name) {
-  return String(name || 'file')
-    .replace(/[\\/]/g, '_')
-    .slice(0, 80);
+  const raw = String(name || 'file').replace(/[\\/]/g, '_') || 'file';
+  if (raw.length <= 80) return raw;
+  const extMatch = raw.match(/(\.[A-Za-z0-9]{1,10})$/);
+  const ext = extMatch ? extMatch[1] : '';
+  return `${raw.slice(0, Math.max(1, 80 - ext.length))}${ext}`;
 }
 
 function prepareUploadPath(file) {
   const fs = wx.getFileSystemManager();
-  const dest = `${wx.env.USER_DATA_PATH}/${Date.now()}_${safeFileName(file.name)}`;
-  fs.copyFileSync(file.path, dest);
-  return dest;
+  const dir = `${wx.env.USER_DATA_PATH}/ca_upload_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+  const filePath = `${dir}/${safeFileName(file.name)}`;
+  try {
+    fs.mkdirSync(dir);
+    fs.copyFileSync(file.path, filePath);
+    return { filePath, dir, copied: true };
+  } catch (e) {
+    try {
+      fs.unlinkSync(filePath);
+    } catch (cleanupErr) {
+      // 副本可能尚未写出。
+    }
+    try {
+      fs.rmdirSync(dir);
+    } catch (cleanupErr) {
+      // 目录可能尚未创建成功。
+    }
+    return { filePath: file.path, dir: '', copied: false };
+  }
+}
+
+function cleanupUploadCopy(prepared) {
+  if (!prepared || !prepared.copied) return;
+  const fs = wx.getFileSystemManager();
+  try {
+    fs.unlinkSync(prepared.filePath);
+  } catch (e) {
+    // 上传结束后尽力删除临时副本。
+  }
+  try {
+    fs.rmdirSync(prepared.dir);
+  } catch (e) {
+    // 目录清理失败不影响本次上传结果。
+  }
 }
 
 function upload(url, file) {
-  const filePath = typeof file === 'string' ? file : prepareUploadPath(file);
+  const prepared = typeof file === 'string' ? { filePath: file, copied: false } : prepareUploadPath(file);
   return new Promise((resolve, reject) => {
     wx.uploadFile({
       url: `${API_BASE}${url}`,
-      filePath,
+      filePath: prepared.filePath,
       name: 'file',
       header: {
         Authorization: auth.getToken() ? `Bearer ${auth.getToken()}` : '',
@@ -84,6 +117,9 @@ function upload(url, file) {
       },
       fail(err) {
         reject(new Error(err.errMsg || '上传失败'));
+      },
+      complete() {
+        cleanupUploadCopy(prepared);
       },
     });
   });
@@ -111,22 +147,28 @@ function download(url, fileName) {
         if (imageExts.includes(ext)) {
           wx.previewImage({
             urls: [res.tempFilePath],
+            success() {
+              resolve(res);
+            },
             fail() {
               reject(new Error('无法预览图片'));
             },
           });
-          resolve(res);
           return;
         }
         wx.openDocument({
           filePath: res.tempFilePath,
           fileType: ext || undefined,
           showMenu: true,
+          success() {
+            resolve(res);
+          },
           fail() {
             wx.getFileSystemManager().saveFile({
               tempFilePath: res.tempFilePath,
               success() {
                 wx.showToast({ title: '已保存到本地', icon: 'success' });
+                resolve(res);
               },
               fail() {
                 reject(new Error('无法打开文件'));
@@ -134,7 +176,6 @@ function download(url, fileName) {
             });
           },
         });
-        resolve(res);
       },
       fail(err) {
         reject(new Error(err.errMsg || '下载失败'));

@@ -47,7 +47,7 @@
       </view>
       <view class="muted" wx:if="{{item.description}}">{{item.description}}</view>
       <view class="muted">
-        {{item.deadline ? '截止 ' + item.deadline : '无截止时间'}}
+        {{item.deadlineText ? '截止 ' + item.deadlineText : '无截止时间'}}
         {{item.allowedExts ? ' · 允许 ' + item.allowedExts : ''}}
       </view>
       <view class="btn-row">
@@ -55,8 +55,9 @@
         <button size="mini" data-id="{{item.id}}" bindtap="loadMySub">我的提交</button>
         <button wx:if="{{isOwner}}" size="mini" data-id="{{item.id}}" bindtap="loadSubs">查看提交</button>
       </view>
-      <view wx:if="{{mySubMap[item.id]}}" class="muted">
-        已提交 {{mySubMap[item.id].fileName}} · v{{mySubMap[item.id].version}}
+      <view wx:if="{{mySubMap[item.id]}}" class="between sub-item">
+        <view class="muted">已提交 {{mySubMap[item.id].fileName}} · v{{mySubMap[item.id].version}}</view>
+        <view class="link" data-id="{{mySubMap[item.id].id}}" data-name="{{mySubMap[item.id].fileName}}" bindtap="downloadSub">下载</view>
       </view>
       <view wx:if="{{subsMap[item.id]}}" class="sub-list">
         <view class="between sub-item" wx:for="{{subsMap[item.id]}}" wx:for-item="sub" wx:key="id">
