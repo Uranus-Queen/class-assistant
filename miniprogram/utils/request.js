@@ -130,6 +130,9 @@ function fileExt(name) {
   return match ? match[1] : '';
 }
 
+const activeNamedDownloads = {};
+let retainedNamedDownload = '';
+
 function cleanupNamedDownloads() {
   const fs = wx.getFileSystemManager();
   const root = wx.env.USER_DATA_PATH;
@@ -137,8 +140,10 @@ function cleanupNamedDownloads() {
     const names = fs.readdirSync(root) || [];
     names.forEach((name) => {
       if (!String(name).startsWith('ca_dl_')) return;
+      const path = `${root}/${name}`;
+      if (activeNamedDownloads[path] || path === retainedNamedDownload) return;
       try {
-        fs.unlinkSync(`${root}/${name}`);
+        fs.unlinkSync(path);
       } catch (e) {
         // 旧的预览副本删不掉时，继续处理当前下载。
       }
@@ -153,13 +158,20 @@ function ensureNamedDownloadPath(tempFilePath, fileName) {
   if (!ext) return tempFilePath;
   if (String(tempFilePath || '').toLowerCase().endsWith(`.${ext}`)) return tempFilePath;
   cleanupNamedDownloads();
-  const dest = `${wx.env.USER_DATA_PATH}/ca_dl_${Date.now()}_${safeFileName(fileName)}`;
+  const dest = `${wx.env.USER_DATA_PATH}/ca_dl_${Date.now()}_${Math.random().toString(16).slice(2)}_${safeFileName(fileName)}`;
   try {
     wx.getFileSystemManager().copyFileSync(tempFilePath, dest);
+    activeNamedDownloads[dest] = true;
     return dest;
   } catch (e) {
     return tempFilePath;
   }
+}
+
+function releaseNamedDownload(path) {
+  if (!path || !activeNamedDownloads[path]) return;
+  delete activeNamedDownloads[path];
+  retainedNamedDownload = path;
 }
 
 function download(url, fileName) {
@@ -181,9 +193,11 @@ function download(url, fileName) {
           wx.previewImage({
             urls: [localPath],
             success() {
+              releaseNamedDownload(localPath);
               resolve(res);
             },
             fail() {
+              releaseNamedDownload(localPath);
               reject(new Error('无法预览图片'));
             },
           });
@@ -194,16 +208,19 @@ function download(url, fileName) {
           fileType: ext || undefined,
           showMenu: true,
           success() {
+            releaseNamedDownload(localPath);
             resolve(res);
           },
           fail() {
             wx.getFileSystemManager().saveFile({
-              tempFilePath: localPath,
+              tempFilePath: res.tempFilePath,
               success() {
+                releaseNamedDownload(localPath);
                 wx.showToast({ title: '已保存到本地', icon: 'success' });
                 resolve(res);
               },
               fail() {
+                releaseNamedDownload(localPath);
                 reject(new Error('无法打开文件'));
               },
             });
