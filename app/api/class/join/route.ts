@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { classes, classMembers } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { joinClassSchema } from '@/lib/validate';
+import { isUniqueConstraintError } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -29,12 +30,19 @@ export async function POST(req: NextRequest) {
     .limit(1);
   if (existing) return NextResponse.json({ error: '已加入该班级' }, { status: 409 });
 
-  await db.insert(classMembers).values({
-    userId,
-    classId: cls.id,
-    role: 'member',
-    joinedAt: new Date().toISOString(),
-  });
+  try {
+    await db.insert(classMembers).values({
+      userId,
+      classId: cls.id,
+      role: 'member',
+      joinedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return NextResponse.json({ error: '已加入该班级' }, { status: 409 });
+    }
+    throw err;
+  }
 
   return NextResponse.json({ ok: true, class: cls });
 }

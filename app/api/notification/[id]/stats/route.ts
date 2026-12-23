@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { classMembers, notifications } from '@/db/schema';
+import { classMembers, notificationReads, notifications } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { isLeader, requireMember } from '@/lib/rbac';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -16,8 +17,8 @@ export async function GET(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const notificationId = Number(id);
-  if (!Number.isInteger(notificationId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const notificationId = parsePositiveInt(id);
+  if (!notificationId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [n] = await db.select().from(notifications).where(eq(notifications.id, notificationId)).limit(1);
   if (!n) return NextResponse.json({ error: '通知不存在' }, { status: 404 });
@@ -29,15 +30,14 @@ export async function GET(
     .from(classMembers)
     .where(eq(classMembers.classId, n.classId));
 
-  const reads = await db
-    .select({ notificationId: sql<number>`notification_id` })
-    .from(sql`notification_reads`)
-    .where(sql`notification_id = ${notificationId}`);
-  const readCount = reads.length;
+  const [readRow] = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(notificationReads)
+    .where(eq(notificationReads.notificationId, notificationId));
 
   return NextResponse.json({
     notification_id: notificationId,
-    read_count: readCount,
+    read_count: Number(readRow?.count ?? 0),
     total_members: Number(totalRow?.count ?? 0),
   });
 }

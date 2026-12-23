@@ -1,0 +1,168 @@
+<view class="container" wx:if="{{forbidden}}">
+  <view class="empty">无权限访问该班级</view>
+</view>
+
+<view class="container" wx:elif="{{detail}}">
+  <view class="card">
+    <view class="between">
+      <view class="class-name">{{detail.class.name}}</view>
+      <view class="tag">{{isOwner ? '管理员' : '成员'}}</view>
+    </view>
+    <view class="muted">
+      {{detail.class.school || '未填写学校'}} · {{detail.member_count}} 人
+    </view>
+    <view class="between invite-row">
+      <view>邀请码 {{detail.class.inviteCode}}</view>
+      <view class="row invite-actions">
+        <view class="link" bindtap="copyInvite">复制</view>
+        <button class="share-btn" open-type="share" size="mini">分享邀请</button>
+      </view>
+    </view>
+  </view>
+
+  <view class="tabs">
+    <view class="tab {{tab === 'homework' ? 'active' : ''}}" data-tab="homework" bindtap="switchTab">作业</view>
+    <view class="tab {{tab === 'resource' ? 'active' : ''}}" data-tab="resource" bindtap="switchTab">资料</view>
+    <view class="tab {{tab === 'vote' ? 'active' : ''}}" data-tab="vote" bindtap="switchTab">投票</view>
+    <view class="tab {{tab === 'notification' ? 'active' : ''}}" data-tab="notification" bindtap="switchTab">通知</view>
+  </view>
+
+  <block wx:if="{{tab === 'homework'}}">
+    <view class="card" wx:if="{{isOwner}}">
+      <view class="section-title">发布作业</view>
+      <input class="input" placeholder="作业标题" value="{{hwTitle}}" bindinput="onHwTitle" />
+      <input class="input" placeholder="说明（可选）" value="{{hwDesc}}" bindinput="onHwDesc" />
+      <input class="input" placeholder="允许扩展名，如 txt,pdf" value="{{hwExts}}" bindinput="onHwExts" />
+      <input class="input" placeholder="命名规则正则（可选）" value="{{hwNaming}}" bindinput="onHwNaming" />
+      <picker mode="date" value="{{hwDeadline}}" bindchange="onHwDeadline">
+        <view class="input">{{hwDeadline || '截止日期（可选）'}}</view>
+      </picker>
+      <button class="btn-primary submit" bindtap="createHomework">发布</button>
+    </view>
+    <view wx:if="{{homeworks.length === 0}}" class="empty">暂无作业</view>
+    <view class="card" wx:for="{{homeworks}}" wx:key="id">
+      <view class="between">
+        <view class="item-title">{{item.title}}</view>
+        <view class="tag">已提交 {{item.submission_count}}</view>
+      </view>
+      <view class="muted" wx:if="{{item.description}}">{{item.description}}</view>
+      <view class="muted">
+        {{item.deadlineText ? '截止 ' + item.deadlineText : '无截止时间'}}
+        {{item.allowedExts ? ' · 允许 ' + item.allowedExts : ''}}
+      </view>
+      <view class="btn-row">
+        <button size="mini" class="btn-plain" data-id="{{item.id}}" bindtap="submitHomework">选择文件并提交</button>
+        <button size="mini" data-id="{{item.id}}" bindtap="loadMySub">我的提交</button>
+        <button wx:if="{{isOwner}}" size="mini" data-id="{{item.id}}" bindtap="loadSubs">查看提交</button>
+      </view>
+      <view wx:if="{{mySubMap[item.id]}}" class="between sub-item">
+        <view class="muted">已提交 {{mySubMap[item.id].fileName}} · v{{mySubMap[item.id].version}}</view>
+        <view class="link" data-id="{{mySubMap[item.id].id}}" data-name="{{mySubMap[item.id].fileName}}" bindtap="downloadSub">下载</view>
+      </view>
+      <view wx:if="{{subsMap[item.id]}}" class="sub-list">
+        <view class="between sub-item" wx:for="{{subsMap[item.id]}}" wx:for-item="sub" wx:key="id">
+          <view class="muted">{{sub.nickname}} · {{sub.fileName}} · v{{sub.version}}</view>
+          <view class="link" data-id="{{sub.id}}" data-name="{{sub.fileName}}" bindtap="downloadSub">下载</view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:if="{{tab === 'resource'}}">
+    <view class="card" wx:if="{{isOwner}}">
+      <view class="section-title">新建文件夹</view>
+      <input class="input" placeholder="文件夹名称" value="{{folderName}}" bindinput="onFolderName" />
+      <button class="btn-primary submit" bindtap="createFolder">新建</button>
+    </view>
+    <view wx:if="{{folders.length === 0}}" class="empty">暂无文件夹</view>
+    <view class="card" wx:for="{{folders}}" wx:key="id">
+      <view class="between">
+        <view class="item-title">{{item.name}}</view>
+        <view class="link" data-id="{{item.id}}" bindtap="loadFiles">查看文件</view>
+      </view>
+      <button size="mini" class="btn-plain" data-id="{{item.id}}" bindtap="uploadResource">上传文件</button>
+      <view wx:if="{{filesMap[item.id]}}" class="sub-list">
+        <view class="between sub-item" wx:for="{{filesMap[item.id]}}" wx:for-item="file" wx:key="id">
+          <view class="muted">{{file.name}} · 下载 {{file.downloadCount}}</view>
+          <view class="link" data-id="{{file.id}}" data-name="{{file.name}}" bindtap="downloadFile">下载</view>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:if="{{tab === 'vote'}}">
+    <view class="card" wx:if="{{isOwner}}">
+      <view class="section-title">发起投票</view>
+      <input class="input" placeholder="投票标题" value="{{voteTitle}}" bindinput="onVoteTitle" />
+      <input class="input" placeholder="选项，用逗号分隔，至少两个" value="{{voteOptions}}" bindinput="onVoteOptions" />
+      <view class="btn-row">
+        <view class="chip {{voteType === 'single' ? 'on' : ''}}" data-type="single" bindtap="setVoteType">单选</view>
+        <view class="chip {{voteType === 'multiple' ? 'on' : ''}}" data-type="multiple" bindtap="setVoteType">多选</view>
+        <view class="chip {{voteAnonymous ? 'on' : ''}}" bindtap="toggleAnonymous">匿名</view>
+      </view>
+      <button class="btn-primary submit" bindtap="createVote">发起</button>
+    </view>
+    <view wx:if="{{votes.length === 0}}" class="empty">暂无投票</view>
+    <view class="card" wx:for="{{votes}}" wx:key="id">
+      <view class="between">
+        <view class="item-title">{{item.title}}</view>
+        <view class="tag">共 {{item.total_count}} 票 · {{item.type === 'multiple' ? '多选' : '单选'}}{{item.anonymous ? ' · 匿名' : ''}}</view>
+      </view>
+      <view class="btn-row">
+        <view
+          class="chip {{pickedMap[item.id][index] ? 'on' : ''}}"
+          wx:for="{{item.options}}"
+          wx:for-item="opt"
+          wx:key="*this"
+          data-vote="{{item.id}}"
+          data-index="{{index}}"
+          data-multiple="{{item.type === 'multiple' ? 1 : 0}}"
+          data-voted="{{item.has_voted ? 1 : 0}}"
+          bindtap="pickOption"
+        >
+          {{opt}}
+        </view>
+      </view>
+      <button
+        wx:if="{{item.type === 'multiple' && !item.has_voted}}"
+        size="mini"
+        class="btn-plain submit"
+        data-vote="{{item.id}}"
+        bindtap="submitMulti"
+      >
+        提交多选
+      </button>
+      <view class="muted" wx:if="{{item.has_voted}}">已投票</view>
+      <view class="link" data-id="{{item.id}}" bindtap="showResults">查看结果</view>
+      <view wx:if="{{resultsMap[item.id]}}" class="sub-list">
+        <view class="muted" wx:for="{{resultsMap[item.id]}}" wx:for-item="row" wx:key="index">
+          {{row.option}} · {{row.count}} 票
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <block wx:if="{{tab === 'notification'}}">
+    <view class="card" wx:if="{{isOwner}}">
+      <view class="section-title">发布通知</view>
+      <input class="input" placeholder="通知标题" value="{{notifTitle}}" bindinput="onNotifTitle" />
+      <textarea class="input" placeholder="通知正文（可选）" value="{{notifContent}}" bindinput="onNotifContent" />
+      <button class="btn-primary submit" bindtap="createNotification">发布</button>
+    </view>
+    <view wx:if="{{notifications.length === 0}}" class="empty">暂无通知</view>
+    <view class="card" wx:for="{{notifications}}" wx:key="id">
+      <view class="between">
+        <view class="item-title">{{item.title}}</view>
+        <view class="tag">{{item.is_read ? '已读' : '未读'}}</view>
+      </view>
+      <view class="muted" wx:if="{{item.content}}">{{item.content}}</view>
+      <view class="btn-row">
+        <button wx:if="{{!item.is_read}}" size="mini" class="btn-plain" data-id="{{item.id}}" bindtap="markRead">标记已读</button>
+        <button wx:if="{{isOwner}}" size="mini" data-id="{{item.id}}" bindtap="loadStats">已读统计</button>
+      </view>
+      <view class="muted" wx:if="{{statsMap[item.id]}}">
+        已读 {{statsMap[item.id].read_count}} / 共 {{statsMap[item.id].total_members}} 人
+      </view>
+    </view>
+  </block>
+</view>

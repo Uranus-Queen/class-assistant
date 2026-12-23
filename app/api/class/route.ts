@@ -1,18 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { db } from '@/db';
+import { db, withSqliteTransaction } from '@/db';
 import { classes, classMembers } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { createClassSchema } from '@/lib/validate';
+import { generateInviteCode } from '@/lib/invite';
+import { isUniqueConstraintError } from '@/lib/http';
 
 export const runtime = 'nodejs';
-
-function generateInviteCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let s = '';
-  for (let i = 0; i < 6; i++) s += chars[Math.floor(Math.random() * chars.length)];
-  return s;
-}
 
 export async function GET(req: NextRequest) {
   const userId = await getUserIdFromReq(req);
@@ -47,25 +42,38 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '参数无效', details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const [created] = await db
-    .insert(classes)
-    .values({
-      name: parsed.data.name,
-      school: parsed.data.school ?? null,
-      department: parsed.data.department ?? null,
-      grade: parsed.data.grade ?? null,
-      inviteCode: generateInviteCode(),
-      ownerId: userId,
-      createdAt: new Date().toISOString(),
-    })
-    .returning();
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      const created = await withSqliteTransaction(async () => {
+        const [cls] = await db
+          .insert(classes)
+          .values({
+            name: parsed.data.name,
+            school: parsed.data.school ?? null,
+            department: parsed.data.department ?? null,
+            grade: parsed.data.grade ?? null,
+            inviteCode: generateInviteCode(),
+            ownerId: userId,
+            createdAt: new Date().toISOString(),
+          })
+          .returning();
 
-  await db.insert(classMembers).values({
-    userId,
-    classId: created.id,
-    role: 'owner',
-    joinedAt: new Date().toISOString(),
-  });
+        await db.insert(classMembers).values({
+          userId,
+          classId: cls.id,
+          role: 'owner',
+          joinedAt: new Date().toISOString(),
+        });
 
-  return NextResponse.json({ class: created }, { status: 201 });
+        return cls;
+      });
+
+      return NextResponse.json({ class: created }, { status: 201 });
+    } catch (err) {
+      if (isUniqueConstraintError(err) && attempt < 7) continue;
+      throw err;
+    }
+  }
+
+  return NextResponse.json({ error: '邀请码生成失败，请重试' }, { status: 500 });
 }

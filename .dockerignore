@@ -1,0 +1,11 @@
+node_modules
+.next
+data
+.git
+**/.env
+*.db
+coverage
+.turbo
+miniprogram
+project.config.json
+project.private.config.json

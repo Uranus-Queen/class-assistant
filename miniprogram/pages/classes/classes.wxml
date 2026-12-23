@@ -1,0 +1,39 @@
+<view class="container">
+  <view class="between actions">
+    <button class="btn-plain action-btn" bindtap="openJoin">加入班级</button>
+    <button class="btn-primary action-btn" bindtap="openCreate">创建班级</button>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">加载中…</view>
+  <view wx:elif="{{classes.length === 0}}" class="empty">还没有班级，先创建或输入邀请码加入。</view>
+
+  <view
+    class="card class-card"
+    wx:for="{{classes}}"
+    wx:key="id"
+    bindtap="openClass"
+    data-id="{{item.id}}"
+  >
+    <view class="between">
+      <view class="class-name">{{item.name}}</view>
+      <view class="tag">{{item.role === 'owner' ? '管理员' : '成员'}}</view>
+    </view>
+    <view class="muted">{{item.school || '未填写学校'}} · 邀请码 {{item.inviteCode}}</view>
+  </view>
+</view>
+
+<view class="mask" wx:if="{{dialog}}" bindtap="closeDialog">
+  <view class="dialog card" catchtap="noop">
+    <view class="section-title">{{dialog === 'create' ? '创建班级' : '加入班级'}}</view>
+    <block wx:if="{{dialog === 'create'}}">
+      <input class="input" placeholder="班级名称" value="{{name}}" bindinput="onName" />
+      <input class="input" placeholder="学校（可选）" value="{{school}}" bindinput="onSchool" />
+    </block>
+    <block wx:else>
+      <input class="input" placeholder="6 位邀请码" maxlength="6" value="{{code}}" bindinput="onCode" />
+    </block>
+    <button class="btn-primary submit" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submitDialog">
+      {{dialog === 'create' ? '创建' : '加入'}}
+    </button>
+  </view>
+</view>

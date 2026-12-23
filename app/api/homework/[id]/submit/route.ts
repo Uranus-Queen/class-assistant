@@ -4,7 +4,8 @@ import { db } from '@/db';
 import { homework, submissions } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { requireMember } from '@/lib/rbac';
-import { saveUpload, fileExt, MAX_UPLOAD_BYTES } from '@/lib/upload';
+import { saveUpload, deleteUpload, fileExt, MAX_UPLOAD_BYTES } from '@/lib/upload';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -16,8 +17,8 @@ export async function POST(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const homeworkId = Number(id);
-  if (!Number.isInteger(homeworkId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const homeworkId = parsePositiveInt(id);
+  if (!homeworkId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [hw] = await db.select().from(homework).where(eq(homework.id, homeworkId)).limit(1);
   if (!hw) return NextResponse.json({ error: '作业不存在' }, { status: 404 });
@@ -38,8 +39,12 @@ export async function POST(
 
   if (hw.namingRule) {
     const nameWithoutExt = file.name.replace(/\.[^.]+$/, '');
-    if (!new RegExp(hw.namingRule).test(nameWithoutExt)) {
-      return NextResponse.json({ error: '文件名不符合命名规范' }, { status: 400 });
+    try {
+      if (!new RegExp(hw.namingRule).test(nameWithoutExt)) {
+        return NextResponse.json({ error: '文件名不符合命名规范' }, { status: 400 });
+      }
+    } catch {
+      return NextResponse.json({ error: '作业命名规则无效' }, { status: 400 });
     }
   }
 
@@ -53,26 +58,31 @@ export async function POST(
 
   const { fileUrl, size } = await saveUpload(file, 'submissions', userId);
 
-  const [latest] = await db
-    .select()
-    .from(submissions)
-    .where(and(eq(submissions.homeworkId, homeworkId), eq(submissions.userId, userId)))
-    .orderBy(desc(submissions.version))
-    .limit(1);
-  const version = (latest?.version ?? 0) + 1;
+  try {
+    const [latest] = await db
+      .select()
+      .from(submissions)
+      .where(and(eq(submissions.homeworkId, homeworkId), eq(submissions.userId, userId)))
+      .orderBy(desc(submissions.version))
+      .limit(1);
+    const version = (latest?.version ?? 0) + 1;
 
-  const [created] = await db
-    .insert(submissions)
-    .values({
-      homeworkId,
-      userId,
-      fileName: file.name,
-      fileUrl,
-      fileSize: size,
-      version,
-      submittedAt: new Date().toISOString(),
-    })
-    .returning();
+    const [created] = await db
+      .insert(submissions)
+      .values({
+        homeworkId,
+        userId,
+        fileName: file.name,
+        fileUrl,
+        fileSize: size,
+        version,
+        submittedAt: new Date().toISOString(),
+      })
+      .returning();
 
-  return NextResponse.json({ submission: created }, { status: 201 });
+    return NextResponse.json({ submission: created }, { status: 201 });
+  } catch (err) {
+    await deleteUpload(fileUrl);
+    throw err;
+  }
 }

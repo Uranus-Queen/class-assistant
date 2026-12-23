@@ -4,7 +4,8 @@ import { db } from '@/db';
 import { resourceFiles, resourceFolders } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { requireMember } from '@/lib/rbac';
-import { saveUpload, fileExt, MAX_UPLOAD_BYTES, ALLOWED_RESOURCE_EXTS } from '@/lib/upload';
+import { saveUpload, deleteUpload, fileExt, MAX_UPLOAD_BYTES, ALLOWED_RESOURCE_EXTS } from '@/lib/upload';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -16,8 +17,8 @@ export async function GET(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { folderId } = await params;
-  const fid = Number(folderId);
-  if (!Number.isInteger(fid)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const fid = parsePositiveInt(folderId);
+  if (!fid) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [folder] = await db
     .select()
@@ -44,8 +45,8 @@ export async function POST(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { folderId } = await params;
-  const fid = Number(folderId);
-  if (!Number.isInteger(fid)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const fid = parsePositiveInt(folderId);
+  if (!fid) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [folder] = await db
     .select()
@@ -70,19 +71,24 @@ export async function POST(
 
   const { fileUrl, size } = await saveUpload(file, 'resources', userId);
 
-  const [created] = await db
-    .insert(resourceFiles)
-    .values({
-      folderId: fid,
-      classId: folder.classId,
-      name: file.name,
-      fileUrl,
-      fileSize: size,
-      fileType: file.name.split('.').pop()?.toLowerCase() ?? '',
-      uploadedBy: userId,
-      createdAt: new Date().toISOString(),
-    })
-    .returning();
+  try {
+    const [created] = await db
+      .insert(resourceFiles)
+      .values({
+        folderId: fid,
+        classId: folder.classId,
+        name: file.name,
+        fileUrl,
+        fileSize: size,
+        fileType: ext,
+        uploadedBy: userId,
+        createdAt: new Date().toISOString(),
+      })
+      .returning();
 
-  return NextResponse.json({ file: created }, { status: 201 });
+    return NextResponse.json({ file: created }, { status: 201 });
+  } catch (err) {
+    await deleteUpload(fileUrl);
+    throw err;
+  }
 }

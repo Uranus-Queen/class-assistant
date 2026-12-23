@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { homework, submissions } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { requireMember } from '@/lib/rbac';
+import { parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -15,8 +16,8 @@ export async function GET(
   if (!userId) return NextResponse.json({ error: '未登录' }, { status: 401 });
 
   const { id } = await params;
-  const homeworkId = Number(id);
-  if (!Number.isInteger(homeworkId)) return NextResponse.json({ error: '参数错误' }, { status: 400 });
+  const homeworkId = parsePositiveInt(id);
+  if (!homeworkId) return NextResponse.json({ error: '参数错误' }, { status: 400 });
 
   const [hw] = await db.select().from(homework).where(eq(homework.id, homeworkId)).limit(1);
   if (!hw) return NextResponse.json({ error: '作业不存在' }, { status: 404 });

@@ -39,7 +39,11 @@ export const classMembers = sqliteTable(
     role: text('role', { length: 20 }).notNull(),
     joinedAt: text('joined_at').notNull(),
   },
-  (t) => [index('cm_user_id_idx').on(t.userId), index('cm_class_id_idx').on(t.classId)],
+  (t) => [
+    uniqueIndex('cm_user_class_unique').on(t.userId, t.classId),
+    index('cm_user_id_idx').on(t.userId),
+    index('cm_class_id_idx').on(t.classId),
+  ],
 );
 
 export const homework = sqliteTable(
@@ -138,7 +142,11 @@ export const voteRecords = sqliteTable(
     optionIndexes: text('option_indexes').notNull(),
     createdAt: text('created_at').notNull(),
   },
-  (t) => [index('vr_vote_id_idx').on(t.voteId), index('vr_user_id_idx').on(t.userId)],
+  (t) => [
+    uniqueIndex('vr_vote_user_unique').on(t.voteId, t.userId),
+    index('vr_vote_id_idx').on(t.voteId),
+    index('vr_user_id_idx').on(t.userId),
+  ],
 );
 
 export const notifications = sqliteTable(
@@ -163,6 +171,7 @@ export const notificationReads = sqliteTable(
     readAt: text('read_at').notNull(),
   },
   (t) => [
+    uniqueIndex('nr_notification_user_unique').on(t.notificationId, t.userId),
     index('nr_notification_id_idx').on(t.notificationId),
     index('nr_user_id_idx').on(t.userId),
   ],

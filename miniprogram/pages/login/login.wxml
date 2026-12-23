@@ -1,0 +1,26 @@
+<view class="container">
+  <view class="card">
+    <view class="section-title">{{mode === 'login' ? '登录班级助手' : '注册账号'}}</view>
+    <view class="muted">使用用户名和密码进入班级。小程序内不依赖网页 Cookie。</view>
+
+    <view class="mode-switch">
+      <view class="mode {{mode === 'login' ? 'active' : ''}}" bindtap="switchLogin">登录</view>
+      <view class="mode {{mode === 'register' ? 'active' : ''}}" bindtap="switchRegister">注册</view>
+    </view>
+
+    <view class="label">用户名</view>
+    <input class="input" value="{{username}}" placeholder="至少 3 个字符" bindinput="onUsername" />
+
+    <view wx:if="{{mode === 'register'}}">
+      <view class="label">昵称（可选）</view>
+      <input class="input" value="{{nickname}}" placeholder="班级里显示的名字" bindinput="onNickname" />
+    </view>
+
+    <view class="label">密码</view>
+    <input class="input" password value="{{password}}" placeholder="至少 6 位" bindinput="onPassword" />
+
+    <button class="btn-primary submit" loading="{{loading}}" bindtap="submit">
+      {{mode === 'login' ? '登录' : '注册并进入'}}
+    </button>
+  </view>
+</view>

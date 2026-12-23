@@ -1,0 +1,10 @@
+<view class="container">
+  <view class="card">
+    <view class="section-title">{{user.nickname || user.username || '未登录'}}</view>
+    <view class="muted">用户名 {{user.username || '—'}}</view>
+  </view>
+  <view class="card">
+    <view class="muted">当前客户端是微信小程序。文件选择、下载、复制邀请码都走微信提供的能力。</view>
+  </view>
+  <button class="btn-plain logout" bindtap="logout">退出登录</button>
+</view>
