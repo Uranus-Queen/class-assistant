@@ -130,6 +130,38 @@ function fileExt(name) {
   return match ? match[1] : '';
 }
 
+function cleanupNamedDownloads() {
+  const fs = wx.getFileSystemManager();
+  const root = wx.env.USER_DATA_PATH;
+  try {
+    const names = fs.readdirSync(root) || [];
+    names.forEach((name) => {
+      if (!String(name).startsWith('ca_dl_')) return;
+      try {
+        fs.unlinkSync(`${root}/${name}`);
+      } catch (e) {
+        // 旧的预览副本删不掉时，继续处理当前下载。
+      }
+    });
+  } catch (e) {
+    // 读目录失败不影响本次打开。
+  }
+}
+
+function ensureNamedDownloadPath(tempFilePath, fileName) {
+  const ext = fileExt(fileName);
+  if (!ext) return tempFilePath;
+  if (String(tempFilePath || '').toLowerCase().endsWith(`.${ext}`)) return tempFilePath;
+  cleanupNamedDownloads();
+  const dest = `${wx.env.USER_DATA_PATH}/ca_dl_${Date.now()}_${safeFileName(fileName)}`;
+  try {
+    wx.getFileSystemManager().copyFileSync(tempFilePath, dest);
+    return dest;
+  } catch (e) {
+    return tempFilePath;
+  }
+}
+
 function download(url, fileName) {
   return new Promise((resolve, reject) => {
     wx.downloadFile({
@@ -142,11 +174,12 @@ function download(url, fileName) {
           reject(new Error('下载失败'));
           return;
         }
+        const localPath = ensureNamedDownloadPath(res.tempFilePath, fileName);
         const ext = fileExt(fileName);
         const imageExts = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
         if (imageExts.includes(ext)) {
           wx.previewImage({
-            urls: [res.tempFilePath],
+            urls: [localPath],
             success() {
               resolve(res);
             },
@@ -157,7 +190,7 @@ function download(url, fileName) {
           return;
         }
         wx.openDocument({
-          filePath: res.tempFilePath,
+          filePath: localPath,
           fileType: ext || undefined,
           showMenu: true,
           success() {
@@ -165,7 +198,7 @@ function download(url, fileName) {
           },
           fail() {
             wx.getFileSystemManager().saveFile({
-              tempFilePath: res.tempFilePath,
+              tempFilePath: localPath,
               success() {
                 wx.showToast({ title: '已保存到本地', icon: 'success' });
                 resolve(res);

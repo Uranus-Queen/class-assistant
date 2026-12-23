@@ -5,7 +5,7 @@ import { resourceFiles } from '@/db/schema';
 import { getUserIdFromReq } from '@/lib/auth';
 import { requireMember } from '@/lib/rbac';
 import { readUpload } from '@/lib/upload';
-import { contentDisposition, parsePositiveInt } from '@/lib/http';
+import { contentDisposition, contentTypeForFilename, parsePositiveInt } from '@/lib/http';
 
 export const runtime = 'nodejs';
 
@@ -46,7 +46,7 @@ export async function GET(
   out.set(data);
   return new Response(out, {
     headers: {
-      'Content-Type': 'application/octet-stream',
+      'Content-Type': contentTypeForFilename(file.name),
       'Content-Disposition': contentDisposition(file.name),
     },
   });
